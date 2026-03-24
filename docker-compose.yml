@@ -1,0 +1,173 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:18
+    container_name: medfactor-postgres
+    environment:
+      POSTGRES_DB: ${USERS_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      USERS_DB: ${USERS_DB}
+      CONTRACT_DB: ${CONTRACT_DB}
+      API_DB: ${API_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
+    networks:
+      - medfactor-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # pgAdmin
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: medfactor-pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "8074:80"
+    networks:
+      - medfactor-network
+    restart: unless-stopped
+
+  # Zookeeper
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: medfactor-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - medfactor-network
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: medfactor-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - medfactor-network
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # Users Service
+  users-service:
+    image: lbo7/factoring-users-service:latest
+    container_name: medfactor-users
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${USERS_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: user-events
+      SERVER_PORT: 8082
+    ports:
+      - "8082:8082"
+    volumes:
+      - uploads_data:/uploads
+    networks:
+      - medfactor-network
+    restart: unless-stopped
+
+  # Contract Service
+  contract-service:
+    image: lbo7/factoring-contract-service:latest
+    container_name: medfactor-contract
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${CONTRACT_DB}
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SERVER_PORT: 8083
+    ports:
+      - "8083:8083"
+    volumes:
+      - contracts_data:/Contract_PDF
+    networks:
+      - medfactor-network
+    restart: unless-stopped
+
+  # API Service
+  api-service:
+    image: lbo7/factoring-api-service:latest
+    container_name: medfactor-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JDBC_DATABASE_URL: jdbc:postgresql://postgres:5432/${API_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PORT: 8081
+    ports:
+      - "8081:8081"
+    networks:
+      - medfactor-network
+    restart: unless-stopped
+
+  # Frontend
+  frontend:
+    image: lbo7/factoring-frontend:latest
+    container_name: medfactor-frontend
+    ports:
+      - "80:3000"
+    depends_on:
+      - users-service
+      - contract-service
+      - api-service
+    networks:
+      - medfactor-network
+    restart: unless-stopped
+
+networks:
+  medfactor-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  uploads_data:
+    driver: local
+  contracts_data:
+    driver: local
+
+
