@@ -80,7 +80,7 @@ services:
 
   # Users Service
   users-service:
-    image: lbo7/factoring-users-service:latest
+    image: lbo7/factoring-users-service:v1.0
     container_name: medfactor-users
     depends_on:
       postgres:
@@ -105,7 +105,7 @@ services:
 
   # Contract Service
   contract-service:
-    image: lbo7/factoring-contract-service:latest
+    image: lbo7/factoring-contract-service:v1.0
     container_name: medfactor-contract
     depends_on:
       postgres:
@@ -146,7 +146,7 @@ services:
 
   # Frontend
   frontend:
-    image: lbo7/factoring-frontend:latest
+    image: lbo7/factoring-frontend:v1.0
     container_name: medfactor-frontend
     ports:
       - "80:3000"
