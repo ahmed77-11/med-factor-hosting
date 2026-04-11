@@ -11,7 +11,7 @@ services:
       CONTRACT_DB: ${CONTRACT_DB}
       API_DB: ${API_DB}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
     networks:
       - medfactor-network
@@ -36,6 +36,20 @@ services:
     networks:
       - medfactor-network
     restart: unless-stopped
+  db-seeder:
+    image: postgres:15-alpine
+    container_name: db-seeder
+    depends_on:
+      - postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./postgres-init:/postgres-init
+    entrypoint: ["/postgres-init/seed-and-wait.sh"]
+    networks:
+      - medfactor-network   # ✅ ADD THIS
 
   # Zookeeper
   zookeeper:
@@ -80,7 +94,7 @@ services:
 
   # Users Service
   users-service:
-    image: lbo7/factoring-users-service:v1.0
+    image: lbo7/factoring-users-service:v3.0
     container_name: medfactor-users
     depends_on:
       postgres:
@@ -105,7 +119,7 @@ services:
 
   # Contract Service
   contract-service:
-    image: lbo7/factoring-contract-service:v1.0
+    image: lbo7/factoring-contract-service:v3.0
     container_name: medfactor-contract
     depends_on:
       postgres:
@@ -128,7 +142,7 @@ services:
 
   # API Service
   api-service:
-    image: lbo7/factoring-api-service:latest
+    image: lbo7/factoring-api-service:v3.0
     container_name: medfactor-api
     depends_on:
       postgres:
@@ -146,7 +160,7 @@ services:
 
   # Frontend
   frontend:
-    image: lbo7/factoring-frontend:v1.0
+    image: lbo7/factoring-frontend:v4.2
     container_name: medfactor-frontend
     ports:
       - "80:3000"
